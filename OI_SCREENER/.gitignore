@@ -1,0 +1,9 @@
+.venv/
+data/
+build/
+dist/
+__pycache__/
+*.pyc
+*.spec
+build.log
+oi_radar.ico

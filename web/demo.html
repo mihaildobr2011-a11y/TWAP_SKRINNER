@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Демо-биржа · TWAP Radar</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%2350d2c1' stroke-width='3'/><circle cx='16' cy='16' r='5' fill='%2350d2c1'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/demo.css">
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body class="demo">
+<header class="dtop">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="20" height="20" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="var(--teal)" stroke-width="3"/><circle cx="16" cy="16" r="5" fill="var(--teal)"/></svg>
+    <span>TWAP Radar</span><span class="demo-badge">ДЕМО</span>
+  </div>
+  <nav class="dnav"><a href="/">Скринер</a><a href="/demo" class="on">Торговля</a></nav>
+  <span class="grow"></span>
+  <span id="feed-dot" class="live off" title="Поток цен Hyperliquid"></span>
+  <div class="seg" id="acct-seg"><button data-acct="manual" class="on">Ручной счёт</button><button data-acct="auto">Автотрейдер <i id="auto-dot"></i></button></div>
+  <div class="eq"><span>Стоимость счёта</span><b id="h-eq">—</b></div>
+  <button class="btn teal" id="btn-deposit">Пополнить</button>
+</header>
+
+<section class="mbar">
+  <div class="coinsel">
+    <button id="coin-btn" class="coin-btn"><b id="coin-name">BTC</b><span class="lev-badge" id="coin-maxlev">40x</span><span class="caret">▾</span></button>
+    <div class="coin-drop" id="coin-drop">
+      <input id="coin-q" placeholder="Поиск рынка…" autocomplete="off">
+      <div class="coin-head"><span>Рынок</span><span>Цена</span><span>24ч</span><span>Объём</span><span>Фандинг</span></div>
+      <div id="coin-list" class="coin-list"></div>
+    </div>
+  </div>
+  <div class="mstat big"><span>Mark</span><b id="m-mark">—</b></div>
+  <div class="mstat"><span>Oracle</span><b id="m-oracle">—</b></div>
+  <div class="mstat"><span>Изм. 24ч</span><b id="m-chg">—</b></div>
+  <div class="mstat"><span>Объём 24ч</span><b id="m-vol">—</b></div>
+  <div class="mstat"><span>Открытый интерес</span><b id="m-oi">—</b></div>
+  <div class="mstat"><span>Фандинг / до выплаты</span><b id="m-fund">—</b></div>
+</section>
+
+<main class="dgrid">
+  <section class="pane chartpane">
+    <div class="ptabs" id="ivals">
+      <button data-iv="1m">1м</button><button data-iv="5m">5м</button><button data-iv="15m" class="on">15м</button>
+      <button data-iv="1h">1ч</button><button data-iv="4h">4ч</button><button data-iv="1d">1д</button>
+      <span class="grow"></span><span class="legend" id="chart-legend"></span>
+    </div>
+    <div id="chart" class="dchart"></div>
+  </section>
+
+  <section class="pane bookpane">
+    <div class="ptabs" id="book-tabs"><button data-bt="book" class="on">Стакан</button><button data-bt="trades">Сделки</button>
+      <span class="grow"></span><select id="book-group" title="Группировка цен"></select></div>
+    <div id="book" class="book">
+      <div class="bhead"><span>Цена</span><span>Размер (<i class="unit">BTC</i>)</span><span>Всего</span></div>
+      <div id="asks" class="side asks"></div>
+      <div class="spread" id="spread">—</div>
+      <div id="bids" class="side bids"></div>
+    </div>
+    <div id="trades" class="tradelist hide">
+      <div class="bhead"><span>Цена</span><span>Размер</span><span>Время</span></div>
+      <div id="trade-rows"></div>
+    </div>
+  </section>
+
+  <section class="pane orderpane">
+    <div class="orow2">
+      <button class="obtn" id="btn-margin">Кросс</button>
+      <button class="obtn" id="btn-lev">20x</button>
+    </div>
+    <div class="ptabs otabs" id="otype"><button data-ot="market" class="on">Рынок</button><button data-ot="limit">Лимит</button></div>
+    <div class="sidesw" id="oside"><button data-side="B" class="on buy">Купить / Лонг</button><button data-side="A" class="sell">Продать / Шорт</button></div>
+    <div class="kvs"><span>Доступно</span><b id="o-avail">—</b></div>
+    <div class="kvs"><span>Текущая позиция</span><b id="o-pos">—</b></div>
+    <label class="inp" id="px-wrap" hidden><span>Цена</span><input id="o-px" type="number" step="any" inputmode="decimal"><button class="mini" id="o-mid" type="button">Mid</button></label>
+    <label class="inp"><span>Размер</span><input id="o-sz" type="number" step="any" inputmode="decimal" placeholder="0"><button class="mini" id="o-unit" type="button">BTC</button></label>
+    <div class="slider"><input id="o-pct" type="range" min="0" max="100" step="1" value="0"><span id="o-pct-l">0%</span></div>
+    <label class="chk"><input type="checkbox" id="o-ro"> Только сокращение (reduce-only)</label>
+    <label class="chk"><input type="checkbox" id="o-tpsl"> Тейк-профит / стоп-лосс</label>
+    <div id="tpsl-box" class="tpsl" hidden>
+      <label class="inp"><span>TP цена</span><input id="o-tp" type="number" step="any"><i id="o-tp-pct" class="pct"></i></label>
+      <label class="inp"><span>SL цена</span><input id="o-sl" type="number" step="any"><i id="o-sl-pct" class="pct"></i></label>
+    </div>
+    <label class="fld" id="tif-wrap" hidden>Исполнение
+      <select id="o-tif"><option value="Gtc">GTC — до отмены</option><option value="Alo">Post-only (ALO)</option><option value="Ioc">IOC — сразу или отмена</option></select>
+    </label>
+    <button class="submit buy" id="o-submit">Купить / Лонг</button>
+    <div class="oinfo">
+      <div class="kvs"><span>Цена ликвидации</span><b id="i-liq">—</b></div>
+      <div class="kvs"><span>Стоимость ордера</span><b id="i-val">—</b></div>
+      <div class="kvs"><span>Требуемая маржа</span><b id="i-margin">—</b></div>
+      <div class="kvs"><span>Проскальзывание (оценка)</span><b id="i-slip">—</b></div>
+      <div class="kvs"><span>Комиссия</span><b id="i-fee">0.045% / 0.015%</b></div>
+    </div>
+    <div class="acctbox">
+      <h4>Счёт · <span id="a-name">Ручной</span></h4>
+      <div class="kvs"><span>Стоимость счёта</span><b id="a-eq">—</b></div>
+      <div class="kvs"><span>Баланс</span><b id="a-bal">—</b></div>
+      <div class="kvs"><span>Нереализ. PnL</span><b id="a-upnl">—</b></div>
+      <div class="kvs"><span>Маржа занята</span><b id="a-mu">—</b></div>
+      <div class="kvs"><span>Плечо счёта</span><b id="a-lev">—</b></div>
+      <div class="kvs"><span>Итог с начала</span><b id="a-ret">—</b></div>
+    </div>
+  </section>
+
+  <section class="pane bottompane">
+    <div class="ptabs" id="btabs">
+      <button data-bt="positions" class="on">Позиции <i id="n-pos"></i></button>
+      <button data-bt="orders">Открытые ордера <i id="n-ord"></i></button>
+      <button data-bt="fills">История сделок</button>
+      <button data-bt="funding">Фандинг</button>
+      <button data-bt="ohist">История ордеров</button>
+      <button data-bt="auto">Автотрейдер</button>
+      <button data-bt="console">Консоль</button>
+      <span class="grow"></span>
+      <button class="mini" id="cancel-all" hidden>Отменить все</button>
+    </div>
+    <div class="bview on" id="bv-positions"><table class="grid dt" id="t-pos"><thead><tr><th class="l">Монета</th><th>Размер</th><th>Стоимость</th><th>Вход</th><th>Mark</th><th>PnL (ROE)</th><th>Ликвидация</th><th>Маржа</th><th>Фандинг</th><th class="l">TP / SL</th><th class="l">Закрыть</th></tr></thead><tbody></tbody></table><div class="empty" id="e-pos">Нет открытых позиций</div></div>
+    <div class="bview" id="bv-orders"><table class="grid dt" id="t-ord"><thead><tr><th class="l">Время</th><th class="l">Тип</th><th class="l">Монета</th><th class="l">Сторона</th><th>Размер</th><th>Исполнено</th><th>Цена</th><th>Триггер</th><th>Стоимость</th><th class="l">Reduce</th><th></th></tr></thead><tbody></tbody></table><div class="empty" id="e-ord">Нет открытых ордеров</div></div>
+    <div class="bview" id="bv-fills"><table class="grid dt" id="t-fills"><thead><tr><th class="l">Время</th><th class="l">Монета</th><th class="l">Направление</th><th>Цена</th><th>Размер</th><th>Стоимость</th><th>Комиссия</th><th>Закрытый PnL</th></tr></thead><tbody></tbody></table><div class="empty" id="e-fills">Сделок пока нет</div></div>
+    <div class="bview" id="bv-funding"><table class="grid dt" id="t-fund"><thead><tr><th class="l">Время</th><th class="l">Тип</th><th class="l">Монета</th><th>Сумма</th><th class="l">Детали</th></tr></thead><tbody></tbody></table><div class="empty" id="e-fund">Пусто</div></div>
+    <div class="bview" id="bv-ohist"><table class="grid dt" id="t-oh"><thead><tr><th class="l">Время</th><th class="l">Тип</th><th class="l">Монета</th><th class="l">Сторона</th><th>Размер</th><th>Исполнено</th><th>Цена</th><th>Ср. цена</th><th class="l">Статус</th><th class="l">Примечание</th></tr></thead><tbody></tbody></table><div class="empty" id="e-oh">Пусто</div></div>
+    <div class="bview" id="bv-auto">
+      <div class="autobar">
+        <label class="switch"><input type="checkbox" id="auto-on"><span></span> <b id="auto-state">Автотрейдер выключен</b></label>
+        <label class="fld">риск, % <input id="as-risk" type="number" step="0.1" min="0.1" max="10"></label>
+        <label class="fld">плечо до <input id="as-lev" type="number" step="1" min="1" max="50"></label>
+        <label class="fld">позиций до <input id="as-pos" type="number" step="1" min="1" max="20"></label>
+        <label class="fld">мин. ★ <input id="as-stars" type="number" step="1" min="1" max="3"></label>
+        <button class="mini" id="as-save">Сохранить</button>
+        <button class="mini" id="as-enter" title="Войти по сигналам, которые уже открыты (цена могла уйти)">Войти по открытым сигналам</button>
+        <span class="grow"></span>
+        <button class="mini" id="as-view">Показать счёт автотрейдера</button>
+      </div>
+      <div class="autogrid">
+        <div>
+          <div class="stats" id="auto-stats"></div>
+          <div class="dchart small" id="eq-chart"></div>
+          <h4 class="h4">Закрытые сделки автотрейдера</h4>
+          <table class="grid dt" id="t-atrades"><thead><tr><th class="l">Закрыта</th><th class="l">Монета</th><th class="l">Сторона</th><th>Вход → выход</th><th>PnL</th><th>Комиссии</th><th>Фандинг</th><th>Итог</th><th class="l">Причина</th></tr></thead><tbody></tbody></table>
+        </div>
+        <div><h4 class="h4">Журнал</h4><div id="auto-journal" class="journal"></div></div>
+      </div>
+    </div>
+    <div class="bview" id="bv-console">
+      <pre id="con-out" class="con-out">Консоль демо-счёта. Наберите «помощь».
+</pre>
+      <form id="con-form" class="con-in"><span id="con-acct">manual&gt;</span><input id="con-line" autocomplete="off" spellcheck="false" placeholder="например: купить BTC $500   ·   пополнить 5000   ·   авто вкл"></form>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="lev-modal" hidden>
+  <div class="mbox">
+    <h3>Плечо · <span id="lm-coin"></span></h3>
+    <div class="levrow"><input type="range" id="lm-range" min="1" max="40" step="1"><input type="number" id="lm-val" min="1" max="40"></div>
+    <div class="seg" id="lm-mode"><button data-m="cross" class="on">Кросс</button><button data-m="iso">Изолированная</button></div>
+    <p class="legend" id="lm-note">Максимальное плечо для этого рынка — <b id="lm-max"></b>. Чем выше плечо, тем ближе ликвидация.</p>
+    <div class="mact"><button class="btn ghost" data-close>Отмена</button><button class="btn teal" id="lm-ok">Применить</button></div>
+  </div>
+</div>
+<div class="modal" id="tpsl-modal" hidden>
+  <div class="mbox">
+    <h3>TP / SL · <span id="tm-coin"></span></h3>
+    <p class="legend" id="tm-info"></p>
+    <label class="inp"><span>Тейк-профит</span><input id="tm-tp" type="number" step="any" placeholder="пусто — снять"></label>
+    <label class="inp"><span>Стоп-лосс</span><input id="tm-sl" type="number" step="any" placeholder="пусто — снять"></label>
+    <div class="mact"><button class="btn ghost" data-close>Отмена</button><button class="btn teal" id="tm-ok">Сохранить</button></div>
+  </div>
+</div>
+<div class="modal" id="dep-modal" hidden>
+  <div class="mbox">
+    <h3>Пополнить демо-счёт</h3>
+    <p class="legend">Это виртуальные USDC — только для тренировки. Сумма добавится к «внесено», доходность считается честно.</p>
+    <div class="seg" id="dep-quick"><button data-v="1000">+1 000</button><button data-v="10000">+10 000</button><button data-v="100000">+100 000</button></div>
+    <label class="inp"><span>Сумма, USDC</span><input id="dep-amt" type="number" min="1" step="any" value="10000"></label>
+    <div class="mact"><button class="btn ghost" id="dep-reset" title="Обнулить счёт: позиции, ордера и история удаляются">Сбросить счёт</button><span class="grow"></span><button class="btn ghost" data-close>Отмена</button><button class="btn teal" id="dep-ok">Зачислить</button></div>
+  </div>
+</div>
+<div id="toasts"></div>
+<script src="/static/demo.js"></script>
+</body>
+</html>

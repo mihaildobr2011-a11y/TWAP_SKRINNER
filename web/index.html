@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TWAP Radar</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%236c8cff' stroke-width='3'/><circle cx='16' cy='16' r='5' fill='%231fd17d'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="var(--accent)" stroke-width="3"/><circle cx="16" cy="16" r="5" fill="var(--buy)"/></svg>
+    <span>TWAP Radar</span><i id="live" class="live off" title="Соединение"></i>
+    <a href="/demo" class="btn ghost" style="margin-left:10px;font-weight:500">Демо-торговля →</a>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><span>Активных TWAP</span><b id="k-n">—</b></div>
+    <div class="kpi buy"><span>Осталось купить</span><b id="k-buy">—</b></div>
+    <div class="kpi sell"><span>Осталось продать</span><b id="k-sell">—</b></div>
+    <div class="kpi"><span>Чистое давление</span><b id="k-net">—</b></div>
+    <div class="kpi"><span>TWAP-поток за 1ч</span><b id="k-flow">—</b></div>
+  </div>
+  <div class="sys">
+    <span id="s-feed" title="WebSocket-соединения / рынки"></span>
+    <span id="s-api" title="Вес Info API за минуту"></span>
+    <span id="s-queue" title="Очередь проверок трейдеров"></span>
+    <button id="btn-notif" class="ghost" title="Уведомления рабочего стола">🖥</button>
+    <button id="btn-sound" class="ghost" title="Звук алертов">🔔</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="signals">Сигналы <i id="c-signals" class="badge sig"></i></button>
+  <button data-tab="active" class="on">Активные <i id="c-active"></i></button>
+  <button data-tab="coins">Монеты <i id="c-coins"></i></button>
+  <button data-tab="finished">Завершённые <i id="c-fin"></i></button>
+  <button data-tab="alerts">Алерты <i id="c-alerts" class="badge"></i></button>
+  <button data-tab="traders">Трейдеры</button>
+  <button data-tab="history">История</button>
+  <button data-tab="settings">Настройки</button>
+</nav>
+
+<section class="filters" id="filters">
+  <input id="f-q" type="search" placeholder="Монета, адрес или метка…" autocomplete="off">
+  <div class="seg" id="f-side">
+    <button data-v="all" class="on">Все</button><button data-v="B">Покупки</button><button data-v="A">Продажи</button>
+  </div>
+  <div class="seg" id="f-kind">
+    <button data-v="all" class="on">Все рынки</button><button data-v="perp">Перпы</button><button data-v="hip3">HIP-3</button><button data-v="spot">Спот</button>
+  </div>
+  <label class="fld">от
+    <select id="f-min">
+      <option value="10000">$10K</option><option value="50000">$50K</option><option value="100000" selected>$100K</option>
+      <option value="250000">$250K</option><option value="500000">$500K</option><option value="1000000">$1M</option>
+      <option value="5000000">$5M</option>
+    </select>
+  </label>
+  <label class="fld">% сут. объёма ≥ <input id="f-pct" type="number" min="0" step="0.1" value="0"></label>
+  <label class="chk"><input id="f-group" type="checkbox" checked> Группировать ×N</label>
+  <label class="chk"><input id="f-watch" type="checkbox"> Только вотчлист</label>
+  <label class="chk"><input id="f-ro" type="checkbox"> Скрыть reduce-only</label>
+  <label class="chk" title="Встречные TWAP одного трейдера по одному активу (спот против перпа и т.п.)"><input id="f-hedge" type="checkbox"> Скрыть хеджи</label>
+  <span class="grow"></span>
+  <a class="btn ghost" id="f-export" href="/api/export.csv?scope=active">CSV</a>
+</section>
+
+<main>
+  <div class="view" id="v-signals">
+    <div class="sigtop" id="sig-stats"></div>
+    <div class="cols">
+      <div class="col">
+        <h3>Открытые сигналы</h3>
+        <div id="sig-open" class="sigcards"></div>
+        <h3>Закрытые сигналы</h3>
+        <div class="tablewrap"><table class="grid" id="t-sigclosed"><thead></thead><tbody></tbody></table></div>
+      </div>
+      <div class="col narrow">
+        <h3>Сила потока TWAP по активам <span class="dim" id="sig-th"></span></h3>
+        <div id="sig-board" class="board"></div>
+        <p class="legend">Оценка 0–100: размер чистого потока относительно суточного объёма, темп, число независимых трейдеров,
+        перевес стороны и запас времени. Хеджи исключены, закрытия позиций весят меньше. Штраф — если цена уже ушла или перегрет фандинг.
+        Это не инвестиционная рекомендация: смотрите на статистику слева.</p>
+      </div>
+    </div>
+  </div>
+  <div class="view on" id="v-active">
+    <div class="tablewrap"><table class="grid" id="t-active"><thead></thead><tbody></tbody></table></div>
+    <div class="empty" id="e-active"></div>
+  </div>
+  <div class="view" id="v-coins">
+    <div class="tablewrap"><table class="grid" id="t-coins"><thead></thead><tbody></tbody></table></div>
+    <div class="empty" id="e-coins"></div>
+  </div>
+  <div class="view" id="v-finished">
+    <div class="outcomes" id="outcomes"></div>
+    <div class="tablewrap"><table class="grid" id="t-finished"><thead></thead><tbody></tbody></table></div>
+    <div class="empty" id="e-finished"></div>
+  </div>
+  <div class="view" id="v-alerts">
+    <div class="bar">
+      <div class="seg" id="a-kind">
+        <button data-v="all" class="on">Все</button><button data-v="new">Новые</button><button data-v="cluster">Кластеры</button>
+        <button data-v="pressure">Давление</button><button data-v="cancel">Отмены</button><button data-v="watch">Вотчлист</button>
+      </div>
+      <span class="grow"></span>
+      <button class="btn ghost" id="a-read">Отметить прочитанными</button>
+    </div>
+    <div id="alert-list" class="alerts"></div>
+  </div>
+  <div class="view" id="v-traders">
+    <div class="cols">
+      <div class="col">
+        <h3>Трейдеры с активными TWAP</h3>
+        <div class="tablewrap"><table class="grid" id="t-traders"><thead></thead><tbody></tbody></table></div>
+      </div>
+      <div class="col narrow">
+        <h3>Вотчлист и метки</h3>
+        <form id="w-add" class="inline">
+          <input id="w-addr" placeholder="0x… адрес" required pattern="0x[0-9a-fA-F]{40}">
+          <input id="w-label" placeholder="метка">
+          <button class="btn">Добавить</button>
+        </form>
+        <div id="w-list" class="wlist"></div>
+      </div>
+    </div>
+  </div>
+  <div class="view" id="v-history">
+    <form id="h-form" class="bar">
+      <input id="h-coin" placeholder="Монета (BTC, xyz:NVDA…)">
+      <input id="h-user" placeholder="Адрес 0x…">
+      <label class="fld">за <select id="h-days"><option value="1">1 день</option><option value="7" selected>7 дней</option><option value="30">30 дней</option><option value="365">всё</option></select></label>
+      <label class="fld">от <select id="h-min"><option value="0">любые</option><option value="50000">$50K</option><option value="100000" selected>$100K</option><option value="1000000">$1M</option></select></label>
+      <button class="btn">Показать</button>
+      <span class="grow"></span>
+      <a class="btn ghost" href="/api/export.csv?scope=history&days=365">CSV всей истории</a>
+    </form>
+    <div class="tablewrap"><table class="grid" id="t-history"><thead></thead><tbody></tbody></table></div>
+    <div class="empty" id="e-history">История копится локально с момента запуска.</div>
+  </div>
+  <div class="view" id="v-settings"><div id="settings" class="settings"></div></div>
+</main>
+
+<aside id="drawer" class="drawer" aria-hidden="true">
+  <div class="drawer-head"><div id="d-title"></div><button id="d-close" class="ghost" title="Закрыть (Esc)">✕</button></div>
+  <div id="d-body" class="drawer-body"></div>
+</aside>
+<div id="toasts"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

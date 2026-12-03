@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "twap-radar",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import os; os.environ['TWAPSCAN_NO_BROWSER']='1'; from twapscan.app import run; run()"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "twap-radar-test",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-c",
+        "import os; os.environ['TWAPSCAN_NO_BROWSER']='1'; os.environ['TWAPSCAN_NO_TELEGRAM']='1'; os.environ['TWAPSCAN_PORT']='8766'; from twapscan.app import run; run()"
+      ],
+      "port": 8766
+    }
+  ]
+}
