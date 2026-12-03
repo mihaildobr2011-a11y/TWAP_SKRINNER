@@ -33,6 +33,7 @@
 
 <nav class="tabs" id="tabs">
   <button data-tab="signals">Сигналы <i id="c-signals" class="badge sig"></i></button>
+  <button data-tab="predict">Прогноз <i id="c-predict"></i></button>
   <button data-tab="active" class="on">Активные <i id="c-active"></i></button>
   <button data-tab="coins">Монеты <i id="c-coins"></i></button>
   <button data-tab="finished">Завершённые <i id="c-fin"></i></button>
@@ -84,6 +85,20 @@
         Это не инвестиционная рекомендация: смотрите на статистику слева.</p>
       </div>
     </div>
+  </div>
+  <div class="view" id="v-predict">
+    <div class="sigtop" id="pr-stats"></div>
+    <div class="bar">
+      <span class="muted">Сортировать по</span>
+      <div class="seg" id="pr-h"><button data-v="1">1 час</button><button data-v="4">4 часа</button><button data-v="24">24 часа</button></div>
+      <label class="chk" title="Показывать только монеты, где модель уверена хотя бы на 55% в выбранном горизонте"><input id="pr-strong" type="checkbox"> Только уверенные</label>
+      <input id="pr-q" type="search" placeholder="Монета…" autocomplete="off" style="width:140px">
+      <span class="grow"></span>
+      <span class="muted" id="pr-upd"></span>
+    </div>
+    <div class="tablewrap"><table class="grid" id="t-predict"><thead></thead><tbody></tbody></table></div>
+    <div class="empty" id="e-predict"></div>
+    <div class="prnote" id="pr-note"></div>
   </div>
   <div class="view on" id="v-active">
     <div class="tablewrap"><table class="grid" id="t-active"><thead></thead><tbody></tbody></table></div>

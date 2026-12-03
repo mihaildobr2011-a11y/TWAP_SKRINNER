@@ -256,3 +256,23 @@ form.inline input { min-width: 0; flex: 1; }
   .cols { flex-direction: column; }
   .col.narrow { flex: none; border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* ---------- прогноз */
+.pcell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 128px; }
+.pcell .p { font-weight: 700; font-size: 14px; }
+.pcell .p.weak { color: var(--muted); font-weight: 500; }
+.pmeter { position: relative; width: 110px; height: 5px; background: var(--grid); border-radius: 3px; }
+.pmeter::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--dim); }
+.pmeter > i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.pmeter > i.up { left: 50%; background: var(--buy); }
+.pmeter > i.dn { right: 50%; background: var(--sell); }
+.prstat { min-width: 210px !important; }
+.prstat b small { font-weight: 400; }
+.prnote { color: var(--muted); font-size: 12px; line-height: 1.55; padding: 12px 16px 24px; max-width: 980px; }
+.prnote b { color: var(--text); font-weight: 600; }
+.prbig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.prbig .stat b { font-size: 20px; }
+.prbig .stat .rng { font-size: 12px; color: var(--text); }
+.progline { height: 6px; background: var(--grid); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+.progline i { display: block; height: 100%; background: var(--accent); }
+.why .tag { margin: 0 4px 4px 0; font-size: 11px; padding: 1px 6px; }

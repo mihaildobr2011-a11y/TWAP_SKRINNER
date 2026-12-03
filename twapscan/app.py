@@ -15,6 +15,7 @@ from .config import DATA_DIR, Config
 from .env import env, load_env
 from .hl import Info, RateLimiter, TradeFeed, make_session
 from .markets import Markets
+from .predictor import Predictor
 from .server import Server
 from .signals import SignalEngine
 from .storage import Storage
@@ -65,6 +66,8 @@ async def main() -> None:
     signals = SignalEngine(cfg, tracker, markets, info, storage, bus)
     feed_ref: dict = {}
     server = Server(cfg, info, limiter, info_ui, markets, tracker, alerts, storage, bus, feed_ref, signals)
+    predictor = Predictor(cfg, info, markets, storage, bus, tracker)
+    server.predictor = predictor
 
     # демо-биржа: реальные цены и стакан, виртуальные деньги; автотрейдер по сигналам
     demo_feed = DemoFeed(session, markets)
@@ -112,7 +115,7 @@ async def main() -> None:
 
     tasks = [asyncio.create_task(x) for x in (
         markets.loop(), tracker.worker(0), tracker.worker(1), tracker.watchdog(), tracker.trader_loop(),
-        tracker.persist_loop(), alerts.loop(), server.push_loop(), signals.loop(),
+        tracker.persist_loop(), alerts.loop(), server.push_loop(), signals.loop(), predictor.loop(),
         demo_feed.run(), demo.tick_loop())]
     token = env("TELEGRAM_BOT_TOKEN")
     if token and os.environ.get("TWAPSCAN_NO_TELEGRAM"):
