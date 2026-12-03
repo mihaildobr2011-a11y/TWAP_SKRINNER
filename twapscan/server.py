@@ -42,6 +42,7 @@ class Server:
         self.feed_ref = feed_ref
         self.sig = signals
         self.bot = None
+        self.predictor = None
         self.auth = auth
         self.clients: set[web.WebSocketResponse] = set()
         self.candle_cache: dict[tuple, tuple[float, list]] = {}
@@ -71,6 +72,8 @@ class Server:
         r.add_post("/api/settings", self.set_settings)
         r.add_get("/api/export.csv", self.export)
         r.add_get("/api/signals", self.signals_list)
+        r.add_get("/api/predict", self.predict)
+        r.add_get("/api/predict/{coin}", self.predict_coin)
         r.add_static("/static", WEB)
 
     # ------------------------------------------------------------------ состояние
@@ -125,6 +128,8 @@ class Server:
     def _on_bus(self, kind: str, payload) -> None:
         if kind == "alert" and self.clients:
             asyncio.get_event_loop().create_task(self._broadcast(_dumps({"type": "alert", "alert": payload})))
+        elif kind == "predictions" and self.clients:
+            asyncio.get_event_loop().create_task(self._broadcast(_dumps({"type": "predictions", **(payload or {})})))
         elif kind in ("signal_open", "signal_close") and self.clients:
             asyncio.get_event_loop().create_task(self._broadcast(_dumps({"type": kind, "signal": payload})))
 
@@ -161,6 +166,17 @@ class Server:
             s["cur_pct"] = (px / s["entry"] - 1) * 100 * sgn if px else None
             s["mark"] = px
         return web.json_response(out, dumps=_dumps)
+
+    async def predict(self, req):
+        if self.predictor is None:
+            return web.json_response({"ready": False, "error": "предсказатель не запущен", "rows": []})
+        return web.json_response(self.predictor.public(), dumps=_dumps)
+
+    async def predict_coin(self, req):
+        if self.predictor is None:
+            raise web.HTTPNotFound()
+        coin = req.match_info["coin"]
+        return web.json_response({"history": self.predictor.coin_history(coin)}, dumps=_dumps)
 
     # ------------------------------------------------------------------ маршруты
     async def index(self, req):
@@ -294,7 +310,7 @@ class Server:
     async def set_settings(self, req):
         b = await req.json()
         allowed = {"track_min_usd", "bootstrap_min_usd", "enrich_min_usd", "finished_keep_hours", "alerts", "signals",
-                   "include_hip3", "include_spot", "open_browser"}
+                   "predictor", "include_hip3", "include_spot", "open_browser"}
         patch = {k: v for k, v in b.items() if k in allowed}
         self.cfg.update(patch)
         return web.json_response(self.cfg.public())

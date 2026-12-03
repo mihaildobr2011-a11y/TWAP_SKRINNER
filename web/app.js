@@ -318,6 +318,7 @@ function renderAll() {
   else if (tab === "finished") renderFinished();
   else if (tab === "traders") renderTraders();
   else if (tab === "alerts") renderAlerts();
+  else if (tab === "predict") renderPredict();
   if (D.kind === "coin") refreshCoinDrawerList();
 }
 
@@ -332,6 +333,7 @@ function setTab(tab) {
   if (tab === "history" && !$("#t-history").tBodies[0].children.length) loadHistory();
   if (tab === "finished") loadOutcomes();
   if (tab === "signals") loadSignals();
+  if (tab === "predict") loadPredict();
   renderAll();
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setTab(b.dataset.tab); });
@@ -413,6 +415,8 @@ function connect() {
       onAlert(m.alert);
     } else if (m.type === "signal_open" || m.type === "signal_close") {
       onSignal(m.type, m.signal);
+    } else if (m.type === "predictions") {
+      loadPredict();
     }
   };
 }
@@ -855,6 +859,169 @@ function onSignal(type, s) {
   loadSignals();
 }
 
+// ------------------------------------------------------------------ прогноз цены
+let PR = {};
+const HS = [1, 4, 24];
+const hRu = h => h === 1 ? "1 час" : h === 4 ? "4 часа" : "24 часа";
+if (!P.prh) P.prh = "4";
+const conf = p => Math.max(p, 1 - p);
+function pctCls(p) { return conf(p) < 0.53 ? "weak" : p >= 0.5 ? "pos" : "neg"; }
+function probTxt(p) { return p >= 0.5 ? `↑ ${(p * 100).toFixed(0)}%` : `↓ ${((1 - p) * 100).toFixed(0)}%`; }
+// горизонт, где на проверке уверенные прогнозы направления не были точнее 52%, — направление не показываем
+const dirOk = h => { const m = PR.model?.horizons?.[h]; return !m || m.acc_strong == null || m.acc_strong >= 0.52; };
+const pDir = (r, h) => dirOk(h) ? (r.h?.[h]?.p_up ?? 0.5) : 0.5;
+function predCell(r, h) {
+  const x = r.h?.[h];
+  if (!x) return '<span class="dim">—</span>';
+  if (!dirOk(h)) {
+    const pr0 = x.p_rel != null ? `<span class="sub ${conf(x.p_rel) >= 0.53 ? (x.p_rel >= 0.5 ? "pos" : "neg") : ""}">${x.p_rel >= 0.5 ? "сильнее" : "слабее"} рынка ${(conf(x.p_rel) * 100).toFixed(0)}%</span>` : "";
+    return `<span class="pcell"><span class="p weak" title="На истории уверенные прогнозы направления на ${hRu(h)} сбывались не чаще монетки — поэтому направление не показываем">≈ 50/50</span>
+      ${pr0}<span class="sub" title="С вероятностью ~80% цена через ${hRu(h)} будет в этом диапазоне">${fmtPx(x.lo)} – ${fmtPx(x.hi)}</span>
+      <span class="sub dim">направление не предсказуемо</span></span>`;
+  }
+  const w = Math.min(50, Math.abs(x.p_up - 0.5) * 100 * 2.5);
+  const rel = x.rel_acc != null ? `на истории сбывалось ${(x.rel_acc * 100).toFixed(0)}%` : "";
+  const pr = x.p_rel != null ? `<span class="sub ${conf(x.p_rel) >= 0.53 ? (x.p_rel >= 0.5 ? "pos" : "neg") : ""}" title="Вероятность, что монета через ${hRu(h)} будет ${x.p_rel >= 0.5 ? "сильнее" : "слабее"} рынка (медианы 60 монет). На истории такие сбывались в ${x.rel2_acc != null ? (x.rel2_acc * 100).toFixed(0) + "%" : "—"}">${x.p_rel >= 0.5 ? "сильнее" : "слабее"} рынка ${(conf(x.p_rel) * 100).toFixed(0)}%</span>` : "";
+  return `<span class="pcell"><span class="p ${pctCls(x.p_up)}" title="Вероятность ${x.p_up >= 0.5 ? "роста" : "падения"} цены через ${hRu(h)}">${probTxt(x.p_up)}</span>
+    <span class="pmeter"><i class="${x.p_up >= 0.5 ? "up" : "dn"}" style="width:${w.toFixed(1)}%"></i></span>
+    ${pr}
+    <span class="sub" title="С вероятностью ~80% цена через ${hRu(h)} будет в этом диапазоне">${fmtPx(x.lo)} – ${fmtPx(x.hi)}</span>
+    <span class="sub dim" title="Как часто сбывались прогнозы с такой же уверенностью на проверке (период, который модель не видела)">${rel}</span></span>`;
+}
+const twapCell = r => {
+  const net = (r.twap_buy || 0) - (r.twap_sell || 0);
+  if (!r.twap_buy && !r.twap_sell) return '<span class="dim">—</span>';
+  return `<span class="${signCls(net)}">${fmtUsd(net)}</span><span class="sub">купить ${fmtUsd(r.twap_buy)} · продать ${fmtUsd(r.twap_sell)}</span>`;
+};
+COLS.predict = [
+  { k: "display", t: "Монета", l: 1, v: d => d.display, r: d => `<b>${esc(d.display)}</b><span class="sub">объём ${fmtUsd(d.day_vol)}</span>` },
+  { k: "mark", t: "Цена", v: d => d.chg_since, r: d => `${fmtPx(d.mark)}<span class="sub ${signCls(d.chg_since)}" title="Изменение с момента прогноза">${fmtPct(d.chg_since)} с прогноза</span>` },
+  { k: "h1", t: "Через 1 час", v: d => conf(pDir(d, 1)), r: d => predCell(d, 1) },
+  { k: "h4", t: "Через 4 часа", v: d => conf(pDir(d, 4)), r: d => predCell(d, 4) },
+  { k: "h24", t: "Через 24 часа", v: d => dirOk(24) ? conf(pDir(d, 24)) : conf(d.h[24]?.p_rel ?? 0.5), r: d => predCell(d, 24) },
+  { k: "twap", t: "Поток TWAP (нетто)", v: d => (d.twap_buy || 0) - (d.twap_sell || 0), r: twapCell },
+  { k: "why", t: "Ситуация", l: 1, v: d => d.why.length, r: d => `<span class="why">${d.why.slice(0, 3).map(w => `<span class="tag">${esc(w)}</span>`).join("") || '<span class="dim">обычная</span>'}</span>` },
+];
+DEFAULT_SORT.predict = ["h4", -1];
+
+function prStat(h) {
+  const m = PR.model?.horizons?.[h], lv = PR.live?.[h];
+  if (!m) return "";
+  const pc = v => v == null ? "—" : (v * 100).toFixed(1) + "%";
+  const live = lv && lv.n ? `живая проверка: рост/падение <b class="${lv.acc >= 0.5 ? "pos" : "neg"}">${pc(lv.acc)}</b> из ${lv.n}` +
+    (lv.rel_n ? ` · рынок ${pc(lv.rel_acc)}` : "") + (lv.range_cover != null ? ` · диапазон ${(lv.range_cover * 100).toFixed(0)}%` : "")
+    : `живая проверка: копится${lv?.pending ? ` (ждут ${lv.pending})` : ""}`;
+  const folds = (m.acc_folds || []).map(x => (x * 100).toFixed(1)).join(" / ");
+  if (!dirOk(h)) return `<div class="stat prstat"><span>Прогноз на ${hRu(+h)} · проверка на истории</span>
+    <b class="muted">направление не предсказуемо</b>
+    <span>уверенные прогнозы сбывались в ${pc(m.acc_strong)} — не лучше монетки, поэтому скрыты · сильнее/слабее рынка ${pc(m.rel_acc)} · диапазон 80% попал в ${(m.range_cover * 100).toFixed(0)}%</span>
+    <span>${live}</span></div>`;
+  return `<div class="stat prstat" title="Точность по 4 периодам истории, каждый из которых модель не видела при обучении: ${folds}%">
+    <span>Прогноз на ${hRu(+h)} · проверка на истории</span>
+    <b>${pc(m.acc)} <small class="muted">рост/падение · уверенные ${pc(m.acc_strong)}</small></b>
+    <span>сильнее/слабее рынка ${pc(m.rel_acc)} · диапазон 80% попал в ${(m.range_cover * 100).toFixed(0)}%</span>
+    <span>${live}</span></div>`;
+}
+async function loadPredict() {
+  try { PR = await api("/api/predict"); } catch { return; }
+  $("#c-predict").textContent = PR.ready ? "" : "…";
+  renderPredict();
+}
+function renderPredict() {
+  if (P.tab !== "predict" || !PR.progress) return;
+  const pg = PR.progress || {};
+  const md = PR.model;
+  $("#pr-stats").innerHTML = md ? HS.map(prStat).join("") +
+    `<div class="stat prstat"><span>Модель</span><b>${md.coins?.length || 0} монет · ${Math.round((md.data_to - md.data_from) / 86400e3)} дней истории</b>
+     <span>обучена ${new Date(md.trained_at).toLocaleDateString("ru-RU")} · честный тест с ${new Date(md.test_from || md.data_to).toLocaleDateString("ru-RU")}</span></div>`
+    : `<div class="stat prstat"><span>Модель</span><b class="neg">не загружена</b><span>${esc(PR.error || "")}</span></div>`;
+  const hm = t => new Date(t).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const busy = PR.progress?.stage && PR.progress.stage !== "готово";
+  $("#pr-upd").innerHTML = PR.ready
+    ? `прогноз по свече ${hm(PR.ts)} · ` + (busy ? `обновляю (${pg.done}/${pg.total})…` : `следующий в ${hm(PR.next)}`)
+    : "";
+  const q = ($("#pr-q").value || "").trim().toLowerCase();
+  const h = +P.prh;
+  const rows = (PR.rows || []).filter(r => (!q || r.display.toLowerCase().includes(q)) &&
+    (!$("#pr-strong").checked || (r.h[h] && conf(pDir(r, h)) >= 0.55)));
+  const n = renderTable("predict", rows, r => `class="${conf(pDir(r, h)) < 0.53 ? "" : (pDir(r, h) >= 0.5 ? "b" : "a")}" data-pred="${esc(r.coin)}"`);
+  let empty = "";
+  if (!PR.ready) {
+    if (PR.error) empty = "Прогноз недоступен: " + PR.error;
+    else if (!PR.enabled) empty = "Прогноз выключен в настройках.";
+    else empty = `Готовлю прогноз: ${pg.stage || "загрузка"} ${pg.total ? `${pg.done}/${pg.total} монет` : ""}…
+      <div class="progline" style="max-width:320px;margin:10px auto"><i style="width:${pg.total ? (pg.done / pg.total * 100).toFixed(0) : 3}%"></i></div>
+      <small>Первый запуск: программа скачивает ~2 недели часовых свечей и фандинга по каждой монете (обычно 3–10 минут). Дальше — мгновенно, история сохраняется.</small>`;
+  } else if (!n) empty = "Нет монет под фильтр.";
+  $("#e-predict").innerHTML = empty;
+  $("#pr-note").innerHTML = md ? `<b>Как читать.</b> «↑ 58%» — модель оценивает вероятность того, что цена через указанное время будет <b>выше</b>, чем на момент прогноза, в 58%.
+    Ниже — вероятность, что монета будет <b>сильнее или слабее рынка</b> (медианы 60 ликвидных монет): это предсказывается заметно лучше, чем направление всего рынка.
+    Затем — диапазон, в который цена попадает примерно в 80% случаев, и как часто сбывались прогнозы с такой уверенностью на истории.
+    Прогноз пересчитывается раз в час по закрытой часовой свече.<br>
+    <b>Как устроено.</b> Две модели градиентного бустинга на каждый горизонт, обученные на ${Math.round((md.data_to - md.data_from) / 86400e3)} днях часовых свечей и фандинга;
+    признаки — импульс и откат, волатильность, объём, положение в диапазоне, фандинг, движение BTC и всего рынка. Если модель «не знает», вероятность остаётся около 50% —
+    она не подстраивается под недавний тренд.<br>
+    <b>Честно о точности.</b> Цена на крипторынке почти случайна на коротких горизонтах; никакая модель не угадывает направление в 80–90% случаев — кто обещает такое, обманывает.
+    Реальное преимущество — несколько процентов сверх 50%, и только в уверенных прогнозах. Поэтому все цифры точности здесь посчитаны на периоде, которого модель не видела,
+    а каждый прогноз программы записывается и проверяется («живая проверка»). Используйте прогноз как один из факторов вместе с потоком TWAP, а не как сигнал на вход.
+    Это не инвестиционная рекомендация.` : "";
+}
+$("#pr-h").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  P.prh = b.dataset.v; P.sort.predict = ["h" + b.dataset.v, -1]; savePrefs();
+  $$("#pr-h button").forEach(x => x.classList.toggle("on", x === b));
+  loadPredict();
+});
+$$("#pr-h button").forEach(b => b.classList.toggle("on", b.dataset.v === String(P.prh)));
+$("#pr-strong").onchange = renderPredict;
+$("#pr-q").oninput = renderPredict;
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-pred]");
+  if (b && !e.target.closest("th")) openPredict(b.dataset.pred);
+});
+
+async function openPredict(coin) {
+  const r = (PR.rows || []).find(x => x.coin === coin);
+  if (!r) return;
+  D.kind = "predict"; D.id = coin;
+  openDrawer(`${esc(r.display)} <small>прогноз цены</small>`);
+  const big = HS.map(h => {
+    const x = r.h[h]; if (!x) return "";
+    const lv = PR.live?.[h];
+    return `<div class="stat"><span>Через ${hRu(h)} · к ${new Date(x.target_ts).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span>
+      ${dirOk(h) ? `<b class="${pctCls(x.p_up)}">${x.p_up >= 0.5 ? "Рост" : "Падение"} ${(conf(x.p_up) * 100).toFixed(0)}%</b>` : `<b class="muted">≈ 50/50</b>`}
+      <span class="${conf(x.p_rel) >= 0.53 ? (x.p_rel >= 0.5 ? "pos" : "neg") : ""}">${x.p_rel >= 0.5 ? "Сильнее" : "Слабее"} рынка ${(conf(x.p_rel) * 100).toFixed(0)}%</span>
+      <span class="rng">80%: ${fmtPx(x.lo)} – ${fmtPx(x.hi)}</span>
+      <span>${!dirOk(h) ? "направление на этом горизонте не предсказуемо" : x.rel_acc != null ? `на истории такие сбывались в ${(x.rel_acc * 100).toFixed(0)}% (${x.rel_n})` : ""}</span>
+      <span>${lv && lv.n ? `живая точность ${(lv.acc * 100).toFixed(0)}% из ${lv.n}` : ""}</span></div>`;
+  }).join("");
+  $("#d-body").innerHTML = `<div class="prbig">${big}</div>
+    <div class="stats">
+      <div class="stat"><span>Цена прогноза</span><b>${fmtPx(r.px0)}</b><span>${tstr(r.ts)}</span></div>
+      <div class="stat"><span>Сейчас</span><b>${fmtPx(r.mark)}</b><span class="${signCls(r.chg_since)}">${fmtPct(r.chg_since)}</span></div>
+      <div class="stat"><span>Волатильность</span><b>${r.sig_h.toFixed(2)}%/ч</b><span>типичный ход за час</span></div>
+      <div class="stat"><span>Поток TWAP</span><b>${twapCell(r)}</b><span></span></div>
+    </div>
+    <div class="box why"><h4>Ситуация по монете</h4>${r.why.map(w => `<span class="tag">${esc(w)}</span>`).join("") || '<span class="muted">ничего необычного</span>'}</div>
+    <div class="ivals"><span class="legend">Часовые свечи за 5 дней · пунктир — диапазон 80% на 4ч (синий) и 24ч (жёлтый)</span></div>
+    <div class="chart" id="pr-chart"></div>
+    <div class="box"><h4>Прошлые прогнозы по монете</h4><div class="tablewrap"><table class="grid" id="pr-hist"><tbody><tr><td class="muted">загрузка…</td></tr></tbody></table></div></div>`;
+  const lines = [];
+  if (r.h[4]) lines.push({ price: r.h[4].lo, color: css("--accent"), title: "4ч низ" }, { price: r.h[4].hi, color: css("--accent"), title: "4ч верх" });
+  if (r.h[24]) lines.push({ price: r.h[24].lo, color: css("--warn"), title: "24ч низ" }, { price: r.h[24].hi, color: css("--warn"), title: "24ч верх" });
+  drawChart($("#pr-chart"), coin, Date.now() - 5 * 86400e3, Date.now(), { interval: "1h", lines });
+  let hist = [];
+  try { hist = (await api("/api/predict/" + encodeURIComponent(coin))).history; } catch { }
+  if (D.id !== coin) return;
+  $("#pr-hist").tBodies[0].innerHTML = hist.length ? `<tr><th class="l">Время</th><th>Горизонт</th><th>Прогноз</th><th>Цена тогда</th><th>Цена потом</th><th>Направление</th><th>Против рынка</th><th>В диапазоне</th></tr>` +
+    hist.map(x => `<tr><td class="l">${tstr(x.ts)}</td><td>${x.h} ч</td><td class="${pctCls(x.p_up)}">${probTxt(x.p_up)}</td><td>${fmtPx(x.px0)}</td>
+      <td>${x.resolved ? fmtPx(x.px1) : `<span class="dim">ждём до ${new Date(x.ts + x.h * 3600e3).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</span>`}</td>
+      <td>${x.resolved ? (x.hit == null ? '<span class="dim">без изм.</span>' : x.hit ? '<span class="pos">✓ сбылся</span>' : '<span class="neg">✗ нет</span>') : ""}</td>
+      <td>${x.p_rel == null ? "" : `${x.p_rel >= 0.5 ? "сильнее" : "слабее"} ${(conf(x.p_rel) * 100).toFixed(0)}% ` + (x.resolved && x.hit_rel != null ? (x.hit_rel ? '<span class="pos">✓</span>' : '<span class="neg">✗</span>') : "")}</td>
+      <td>${x.resolved && x.in_range != null ? (x.in_range ? '<span class="pos">да</span>' : '<span class="neg">нет</span>') : ""}</td></tr>`).join("")
+    : '<tr><td class="muted">Программа ещё не делала прогнозов по этой монете — история появится через час работы.</td></tr>';
+}
+
 // ------------------------------------------------------------------ старт
 (async function init() {
   setTab(P.tab);
@@ -863,5 +1030,7 @@ function onSignal(type, s) {
   connect();
   setInterval(() => { if (P.tab === "active" || P.tab === "finished") renderAll(); }, 1000);
   setInterval(() => { if (P.tab === "signals") loadSignals(); }, 5000);
+  setInterval(() => { if (P.tab === "predict") loadPredict(); }, 15000);
   loadSignals();
+  loadPredict();
 })();
